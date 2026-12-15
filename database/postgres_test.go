@@ -213,3 +213,34 @@ func Test_Postgres_UniqueViolation(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, database.UniqueViolation(err))
 }
+
+// TestPostgres_TimedOutQueryStopsOnServer guards the behavior per-attempt
+// timeouts (RetryConfig.AttemptTimeout) rely on: when a query's context ends,
+// pgx closes the connection and sends a cancel request, so the server stops
+// the abandoned query instead of holding its locks while a retry runs.
+func TestPostgres_TimedOutQueryStopsOnServer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short flag enabled")
+	}
+
+	db, err := database.New(context.Background(), log.NewTestLogger(), database.DatabaseConfig{
+		DatabaseName: "moov",
+		Postgres:     &database.PostgresConfig{Address: "127.0.0.1:5432", User: "moov", Password: "moov"},
+	})
+	require.NoError(t, err)
+	defer db.Close()
+
+	marker := "timed-out-query-" + base.ID()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err = db.ExecContext(ctx, "SELECT pg_sleep(3) /* "+marker+" */")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	require.Eventually(t, func() bool {
+		var n int
+		err := db.QueryRow(
+			"SELECT COUNT(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%' || $1 || '%' AND pid <> pg_backend_pid()",
+			marker).Scan(&n)
+		return err == nil && n == 0
+	}, time.Second, 50*time.Millisecond, "the server is still running the timed-out query")
+}

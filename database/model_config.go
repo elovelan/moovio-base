@@ -135,6 +135,14 @@ type RetryConfig struct {
 	MaxAttempts int
 	MinDuration time.Duration
 	MaxDuration time.Duration
+
+	// AttemptTimeout, if set, bounds each attempt of a retried operation so
+	// a hung attempt (e.g. on a connection to a failed-over primary) is
+	// abandoned and retried instead of using up the caller's whole deadline.
+	// Retry helpers such as go-libs observability/sql read it. On Postgres,
+	// pgx sends the server a cancel request when it closes the connection of
+	// a timed-out query, so the abandoned query stops running there too.
+	AttemptTimeout time.Duration
 }
 
 // DefaultPostgresConnectionsConfig returns library defaults applied when a
