@@ -119,8 +119,9 @@ func TestExecRetryable(t *testing.T) {
 	t.Run("Context cancellation during backoff", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 
+		attemptErr := errors.New("retryable error")
 		closure := func(ctx context.Context) (string, error) {
-			return "", errors.New("retryable error")
+			return "", attemptErr
 		}
 		params := RetryParams{
 			ShouldRetry: func(err error) bool { return true },
@@ -134,6 +135,7 @@ func TestExecRetryable(t *testing.T) {
 		}()
 		result, err := ExecRetryable(ctx, closure, params)
 		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, err, attemptErr, "last attempt's error is kept")
 		require.Empty(t, result)
 	})
 

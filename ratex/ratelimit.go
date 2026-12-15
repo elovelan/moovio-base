@@ -168,10 +168,13 @@ func ExecRetryable[R any](ctx context.Context, closure func(ctx context.Context)
 				MinDuration: params.MinDuration,
 				MaxDuration: params.MaxDuration,
 			}
-			rateLimiter, err = RateLimit(ctx, rlParams)
-			if err != nil {
-				telemetry.AddEvent(ctx, fmt.Sprintf("rate limit: %s", err.Error()))
-				return retVal, err // Abort on error (e.g., context canceled)
+			var rlErr error
+			rateLimiter, rlErr = RateLimit(ctx, rlParams)
+			if rlErr != nil {
+				// Abort (e.g. ctx canceled), but keep the last attempt's error so
+				// callers can still see why the attempts were failing.
+				telemetry.AddEvent(ctx, fmt.Sprintf("rate limit: %s", rlErr.Error()))
+				return retVal, fmt.Errorf("%w (last attempt: %w)", rlErr, err)
 			}
 		}
 	}
